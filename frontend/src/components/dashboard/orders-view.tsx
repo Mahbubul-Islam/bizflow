@@ -58,6 +58,7 @@ export function OrdersView({
 	currency,
 	actions,
 	onSaved,
+	previewActions,
 }: {
 	orders: Order[];
 	products: Product[];
@@ -66,6 +67,7 @@ export function OrdersView({
 	currency: string;
 	actions: Actions;
 	onSaved: () => void;
+	previewActions?: { saveOrder: (input: DraftOrderInput, id?: string) => void; changeStatus: (id: string, status: "CONFIRMED" | "CANCELLED") => void };
 }) {
 	const [editing, setEditing] = useState<Order | null>(null);
 	const [creating, setCreating] = useState(false);
@@ -184,11 +186,12 @@ export function OrdersView({
 			tax_amount: tax,
 			notes,
 		};
-		const ok = await run(editing ? "Draft updated." : "Draft created.", () =>
-			editing
+		const ok = await run(editing ? "Draft updated." : "Draft created.", () => {
+			if (previewActions) { previewActions.saveOrder(input, editing?.id); return Promise.resolve(); }
+			return editing
 				? ordersApi.update(organizationId, editing.id, input)
-				: ordersApi.create(organizationId, input),
-		);
+				: ordersApi.create(organizationId, input);
+		});
 		if (ok) reset();
 	}
 	async function download(order: Order) {
@@ -326,10 +329,12 @@ export function OrdersView({
 								pending.action === "confirm"
 									? "Order confirmed."
 									: "Order cancelled.",
-								() =>
-									pending.action === "confirm"
+								() => {
+									if (previewActions) { previewActions.changeStatus(pending.order.id, pending.action === "confirm" ? "CONFIRMED" : "CANCELLED"); return Promise.resolve(); }
+									return pending.action === "confirm"
 										? ordersApi.confirm(organizationId, pending.order.id)
-										: ordersApi.cancel(organizationId, pending.order.id),
+										: ordersApi.cancel(organizationId, pending.order.id);
+								},
 							);
 					},
 				}}

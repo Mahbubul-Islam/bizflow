@@ -10,10 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { apiErrorMessage, crmApi, customersApi, ordersApi, type CrmActivity, type Customer, type Deal, type Order } from "@/lib/utils";
+import { apiErrorMessage, crmApi, customersApi, ordersApi, type CrmActivity, type Customer, type CustomerInput, type Deal, type Order } from "@/lib/utils";
 
-export function CustomersView({ customers, orders, organizationId, canManage, canViewCrm, canInvoice, onSaved }: {
+export function CustomersView({ customers, orders, organizationId, canManage, canViewCrm, canInvoice, onSaved, previewActions }: {
 	customers: Customer[]; orders: Order[]; organizationId: string; canManage: boolean; canViewCrm: boolean; canInvoice: boolean; onSaved: () => void;
+	previewActions?: { saveCustomer: (input: CustomerInput, id?: string) => void; removeCustomer: (id: string) => void };
 }) {
 	const [selected, setSelected] = useState<Customer | null>(null);
 	const [orderStatus, setOrderStatus] = useState("ALL");
@@ -48,7 +49,8 @@ export function CustomersView({ customers, orders, organizationId, canManage, ca
 		const input = { name: text("name"), email: text("email"), phone: text("phone"), address: text("address"), notes: text("notes") };
 		setBusy(true); setError(undefined);
 		try {
-			if (editing) await customersApi.update(organizationId, editing.id, input);
+			if (previewActions) previewActions.saveCustomer(input, editing?.id);
+			else if (editing) await customersApi.update(organizationId, editing.id, input);
 			else await customersApi.create(organizationId, input);
 			setNotice(editing ? "Customer updated." : "Customer created.");
 			setEditing(null); setCreating(false); onSaved();
@@ -61,7 +63,7 @@ export function CustomersView({ customers, orders, organizationId, canManage, ca
 	const selectedOrder = matchingOrders.find((order) => order.id === selectedOrderId) ?? matchingOrders[0];
 	return <div className="space-y-6">
 		<FeedbackDialog open={!!error} title="Customer could not be saved" message={error} onClose={() => setError(undefined)} />
-		<FeedbackDialog open={!!deleting} title="Remove customer" message={`Remove ${deleting?.name ?? "this customer"} from active customers?`} onClose={() => setDeleting(null)} action={{ label: "Remove", onClick: () => { const customer = deleting; setDeleting(null); if (!customer) return; setBusy(true); void customersApi.remove(organizationId, customer.id).then(() => { setNotice("Customer removed."); onSaved(); }).catch((cause) => setError(apiErrorMessage(cause))).finally(() => setBusy(false)); } }} />
+		<FeedbackDialog open={!!deleting} title="Remove customer" message={`Remove ${deleting?.name ?? "this customer"} from active customers?`} onClose={() => setDeleting(null)} action={{ label: "Remove", onClick: () => { const customer = deleting; setDeleting(null); if (!customer) return; if (previewActions) { previewActions.removeCustomer(customer.id); setNotice("Customer removed from this preview."); return; } setBusy(true); void customersApi.remove(organizationId, customer.id).then(() => { setNotice("Customer removed."); onSaved(); }).catch((cause) => setError(apiErrorMessage(cause))).finally(() => setBusy(false)); } }} />
 		{notice && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-primary">{notice}</p>}
 		<Dialog open={!!selected} onOpenChange={(open) => { if (!open) setSelected(null); }}>
 			<DialogContent className="sm:max-w-2xl">

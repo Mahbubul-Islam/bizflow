@@ -80,6 +80,10 @@ import {
 	type Product,
 	type SalesTrend,
 	type TopProduct,
+	type ProductInput,
+	type CustomerInput,
+	type DraftOrderInput,
+	type Role,
 } from "@/lib/utils";
 import { hasWorkspacePermission } from "@/lib/workspace-permissions";
 
@@ -336,6 +340,18 @@ const previewMembers: Member[] = [
 	avatar_url: null, role: role as Member["role"],
 	joined_at: "2026-10-01", permissions_override: null, effective_permissions: [],
 }));
+const previewOrganization: Organization = {
+	id: "preview", name: "BizFlow Demo", slug: "bizflow-demo",
+	email: "hello@example.com", phone: "+880 1700 000000",
+	address: "Dhaka, Bangladesh", currency: "BDT",
+	created_at: "2026-10-01",
+};
+const previewPermissions: Record<Role, string[]> = {
+	OWNER: ["organizations.view", "organizations.update", "members.view", "inventory.view", "inventory.manage", "customers.view", "customers.manage", "crm.view", "crm.manage", "sales.confirm", "sales.view", "sales.manage", "sales.cancel", "sales.invoice", "analytics.view"],
+	MANAGER: ["organizations.view", "organizations.update", "members.view", "inventory.view", "inventory.manage", "customers.view", "customers.manage", "crm.view", "crm.manage", "sales.confirm", "sales.view", "sales.manage", "sales.cancel", "sales.invoice", "analytics.view"],
+	STAFF: ["organizations.view", "members.view", "inventory.view", "customers.view", "customers.manage", "crm.view", "crm.manage", "sales.confirm", "sales.view", "sales.invoice", "analytics.view"],
+};
+const previewStorageKey = "bizflow-preview-v1";
 
 const nav: { label: Section; icon: typeof LayoutDashboard }[] = [
 	{ label: "Overview", icon: LayoutDashboard },
@@ -404,6 +420,11 @@ export function Dashboard() {
 	const [organizationDetails, setOrganizationDetails] =
 		useState<Organization>();
 	const [members, setMembers] = useState<Member[]>([]);
+	const [previewRole, setPreviewRole] = useState<Role>("OWNER");
+	const [demoProducts, setDemoProducts] = useState<ProductRow[]>(previewProducts);
+	const [demoCustomers, setDemoCustomers] = useState<CustomerRow[]>(previewCustomers);
+	const [demoOrders, setDemoOrders] = useState<OrderRow[]>(previewOrders);
+	const [previewRestored, setPreviewRestored] = useState(false);
 	const [crmSummary, setCrmSummary] = useState<CrmSummary>();
 	const [dataErrors, setDataErrors] = useState<string[]>([]);
 	const [sessionError, setSessionError] = useState<string>();
@@ -424,6 +445,25 @@ export function Dashboard() {
 		window.addEventListener("popstate", syncSection);
 		return () => window.removeEventListener("popstate", syncSection);
 	}, []);
+
+	useEffect(() => {
+		try {
+			const saved = window.sessionStorage.getItem(previewStorageKey);
+			if (saved) {
+				const data = JSON.parse(saved) as { role?: Role; products?: ProductRow[]; customers?: CustomerRow[]; orders?: OrderRow[] };
+				if (data.role && previewPermissions[data.role]) setPreviewRole(data.role);
+				if (Array.isArray(data.products)) setDemoProducts(data.products);
+				if (Array.isArray(data.customers)) setDemoCustomers(data.customers);
+				if (Array.isArray(data.orders)) setDemoOrders(data.orders);
+			}
+		} catch {
+			window.sessionStorage.removeItem(previewStorageKey);
+		}
+		setPreviewRestored(true);
+	}, []);
+	useEffect(() => {
+		if (previewRestored && !user) window.sessionStorage.setItem(previewStorageKey, JSON.stringify({ role: previewRole, products: demoProducts, customers: demoCustomers, orders: demoOrders }));
+	}, [previewRestored, user, previewRole, demoProducts, demoCustomers, demoOrders]);
 
 	useEffect(() => {
 		void authApi
@@ -585,23 +625,26 @@ export function Dashboard() {
 	}, [organizationId, retryKey, dataRefreshKey, user, section]);
 
 	const preview = !user;
-	const currentSummary = preview ? previewSummary : summary;
+	const currentSummary = preview ? {
+		...previewSummary,
+		total_customers: demoCustomers.filter((item) => item.is_active).length,
+		total_products: demoProducts.filter((item) => item.is_active).length,
+		low_stock_products: demoProducts.filter((item) => item.is_active && item.stock_quantity <= item.reorder_level).length,
+	} : summary;
 	const currentTrend = preview ? previewTrend : trend;
-	const currentOrders = preview ? previewOrders : orders;
-	const currentProducts = preview ? previewProducts : products;
+	const currentOrders = preview ? demoOrders : orders;
+	const currentProducts = preview ? demoProducts : products;
 	const currentCategories = preview ? previewCategories : categories;
-	const currentCustomers = preview ? previewCustomers : customers;
+	const currentCustomers = preview ? demoCustomers : customers;
 	const currentMembers = preview ? previewMembers : members;
 	const currentTopProducts = preview ? previewTopProducts : topProducts;
 	const currency = currentSummary?.currency ?? "BDT";
 	const organization = user?.organizations.find(
 		(item) => item.id === organizationId,
 	);
-	const permissions = new Set(organization?.permissions ?? []);
+	const permissions = new Set(preview ? previewPermissions[previewRole] : (organization?.permissions ?? []));
 	const canView = (next: Section) =>
-		!user
-		? next !== "Organization" && next !== "My Work"
-			: next === "My Work" ? !!organizationId : hasWorkspacePermission(permissions, sectionPermission[next]);
+		next === "My Work" ? !!organizationId : hasWorkspacePermission(permissions, sectionPermission[next]);
 	const visibleNav = nav.filter(({ label }) =>
 		canView(label) && !(label === "My Work" && organization?.role === "OWNER"),
 	);
@@ -623,6 +666,47 @@ export function Dashboard() {
 			.toLowerCase()
 			.includes(search.toLowerCase()),
 	);
+	function savePreviewProduct(input: ProductInput, id?: string) {
+		setDemoProducts((current) => id
+			? current.map((item) => item.id === id ? { ...item, ...input } : item)
+			: [...current, { id: crypto.randomUUID(), name: input.name, sku: input.sku, category: input.category ?? null, description: input.description ?? "", cost_price: input.cost_price, selling_price: input.selling_price, stock_quantity: 0, reorder_level: input.reorder_level ?? 0, is_active: true, created_at: new Date().toISOString() }]);
+	}
+	function removePreviewProduct(id: string) {
+		setDemoProducts((current) => current.map((item) => item.id === id ? { ...item, is_active: false } : item));
+	}
+	function savePreviewCustomer(input: CustomerInput, id?: string) {
+		setDemoCustomers((current) => id
+			? current.map((item) => item.id === id ? { ...item, ...input } : item)
+			: [...current, { id: crypto.randomUUID(), name: input.name, email: input.email ?? "", phone: input.phone ?? "", address: input.address ?? "", notes: input.notes ?? "", is_active: true, created_at: new Date().toISOString() }]);
+	}
+	function removePreviewCustomer(id: string) {
+		setDemoCustomers((current) => current.map((item) => item.id === id ? { ...item, is_active: false } : item));
+	}
+	function savePreviewOrder(input: DraftOrderInput, id?: string) {
+		const items = (input.items ?? []).map((line) => {
+			const product = demoProducts.find((item) => item.id === line.product_id);
+			const unitPrice = Number(product?.selling_price ?? 0);
+			return { product_id: line.product_id, product_name: product?.name ?? "Product", quantity: line.quantity, unit_price: unitPrice.toFixed(2), line_total: (unitPrice * line.quantity).toFixed(2) };
+		});
+		const subtotal = items.reduce((sum, item) => sum + Number(item.line_total), 0);
+		const discount = Number(input.discount_amount ?? 0);
+		const tax = Number(input.tax_amount ?? 0);
+		setDemoOrders((current) => {
+			const existing = current.find((item) => item.id === id);
+			const order: OrderRow = { id: id ?? crypto.randomUUID(), order_number: existing?.order_number ?? `BF-DEMO-${current.length + 1}`, status: "DRAFT", customer_id: input.customer_id ?? null, items, subtotal: subtotal.toFixed(2), discount_amount: discount.toFixed(2), tax_amount: tax.toFixed(2), total_amount: (subtotal - discount + tax).toFixed(2), notes: input.notes ?? "", created_at: existing?.created_at ?? new Date().toISOString(), confirmed_at: null };
+			return id ? current.map((item) => item.id === id ? order : item) : [order, ...current];
+		});
+	}
+	function changePreviewOrderStatus(id: string, status: "CONFIRMED" | "CANCELLED") {
+		const order = demoOrders.find((item) => item.id === id);
+		if (status === "CONFIRMED" && order?.status === "DRAFT") {
+			setDemoProducts((current) => current.map((product) => {
+				const sold = order.items.find((item) => item.product_id === product.id)?.quantity ?? 0;
+				return sold ? { ...product, stock_quantity: Math.max(0, product.stock_quantity - sold) } : product;
+			}));
+		}
+		setDemoOrders((current) => current.map((item) => item.id === id ? { ...item, status, confirmed_at: status === "CONFIRMED" ? new Date().toISOString() : item.confirmed_at } : item));
+	}
 
 	async function logout() {
 		try {
@@ -1037,15 +1121,17 @@ export function Dashboard() {
 							<div className="flex items-center gap-2">
 								<Sparkles className="size-4 text-primary" />
 								<span>
-									<strong>Preview mode.</strong> The numbers below are sample
-									data.
+									<strong>Preview mode.</strong> Changes stay in this tab and reset when it closes.
 								</span>
 							</div>
+							<div className="flex flex-wrap items-center gap-3">
+								<AppSelect ariaLabel="Preview as role" value={previewRole} onValueChange={(value) => setPreviewRole(value as Role)} options={[{ value: "OWNER", label: "Owner" }, { value: "MANAGER", label: "Manager" }, { value: "STAFF", label: "Staff" }]} placeholder="Select role" className="w-36" />
 							<Link
 								href="/login"
 								className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
 								Connect your workspace <ArrowRight className="size-4" />
 							</Link>
+							</div>
 						</div>
 					)}
 					{user && !organizationId && (
@@ -1142,8 +1228,9 @@ export function Dashboard() {
 							categories={currentCategories}
 							currency={currency}
 							organizationId={organizationId}
-							canManage={!preview && permissions.has("inventory.manage")}
-							canViewPurchasing={!preview && (permissions.has("inventory.view") || permissions.has("inventory.manage"))}
+							canManage={permissions.has("inventory.manage")}
+							canViewPurchasing={permissions.has("inventory.view") || permissions.has("inventory.manage")}
+							previewActions={preview ? { saveProduct: savePreviewProduct, removeProduct: removePreviewProduct } : undefined}
 							search={search}
 							onSaved={() => {
 								clearDashboardCache();
@@ -1157,10 +1244,11 @@ export function Dashboard() {
 							canViewCrm={canView("CRM")}
 							canInvoice={!preview && permissions.has("sales.invoice")}
 							organizationId={organizationId}
-							canManage={!preview && permissions.has("customers.manage")}
+							canManage={permissions.has("customers.manage")}
+							previewActions={preview ? { saveCustomer: savePreviewCustomer, removeCustomer: removePreviewCustomer } : undefined}
 							onSaved={() => {
 								clearDashboardCache();
-								setLoading(true);
+								if (!preview) setLoading(true);
 								setDataRefreshKey((value) => value + 1);
 							}}
 						/>
@@ -1180,8 +1268,8 @@ export function Dashboard() {
 						</div>
 					) : activeSection === "Organization" ? (
 						<OrganizationView
-							organization={organizationDetails}
-							canUpdate={permissions.has("organizations.update")}
+							organization={preview ? previewOrganization : organizationDetails}
+							canUpdate={!preview && permissions.has("organizations.update")}
 							onSaved={() => {
 								clearDashboardCache();
 								setLoading(true);
@@ -1201,11 +1289,12 @@ export function Dashboard() {
 								manage: permissions.has("sales.manage"),
 								confirm: permissions.has("sales.confirm"),
 								cancel: permissions.has("sales.cancel"),
-								invoice: permissions.has("sales.invoice"),
+								invoice: !preview && permissions.has("sales.invoice"),
 							}}
+							previewActions={preview ? { saveOrder: savePreviewOrder, changeStatus: changePreviewOrderStatus } : undefined}
 							onSaved={() => {
 								clearDashboardCache();
-								setLoading(true);
+								if (!preview) setLoading(true);
 								setDataRefreshKey((value) => value + 1);
 							}}
 						/>

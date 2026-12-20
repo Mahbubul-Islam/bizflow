@@ -65,6 +65,7 @@ export function ProductsView({
 	canViewPurchasing,
 	search,
 	onSaved,
+	previewActions,
 }: {
 	products: Product[];
 	categories: Category[];
@@ -74,6 +75,7 @@ export function ProductsView({
 	canViewPurchasing: boolean;
 	search: string;
 	onSaved: () => void;
+	previewActions?: { saveProduct: (input: ProductInput, id?: string) => void; removeProduct: (id: string) => void };
 }) {
 	const [editing, setEditing] = useState<Product | null>(null);
 	const [creating, setCreating] = useState(false);
@@ -103,6 +105,7 @@ export function ProductsView({
 	const [section, setSection] = useState<
 		"catalog" | "inventory" | "purchasing" | "movements"
 	>("catalog");
+	const preview = !organizationId;
 	function resetCatalog() {
 		setCatalog([]);
 		setCatalogPage(1);
@@ -231,7 +234,9 @@ export function ProductsView({
 		setBusy(true);
 		setError(undefined);
 		try {
-			if (editing) {
+			if (previewActions) {
+				previewActions.saveProduct(input, editing?.id);
+			} else if (editing) {
 				const updated = await productsApi.update(
 					organizationId,
 					editing.id,
@@ -409,6 +414,12 @@ export function ProductsView({
 						setDeleting(null);
 						if (!product) return;
 						setBusy(true);
+						if (previewActions) {
+							previewActions.removeProduct(product.id);
+							setSuccess("Product removed from this preview.");
+							setBusy(false);
+							return;
+						}
 						void productsApi
 							.remove(organizationId, product.id)
 							.then(() => {
@@ -435,8 +446,8 @@ export function ProductsView({
 					{(
 						[
 							["catalog", "Catalog"],
-							...(canManage ? [["inventory", "Inventory"]] : []),
-							...(canViewPurchasing
+							...(canManage || preview ? [["inventory", "Inventory"]] : []),
+							...(canViewPurchasing || preview
 								? [
 										["purchasing", "Purchase orders"],
 										["movements", "Stock history"],
@@ -482,7 +493,7 @@ export function ProductsView({
 					{creating && productForm()}
 				</DialogContent>
 			</Dialog>
-			{canManage && section === "catalog" && (
+			{canManage && !preview && section === "catalog" && (
 				<Card>
 					<CardHeader className="flex flex-row items-center justify-between gap-4">
 						<div>
@@ -744,7 +755,15 @@ export function ProductsView({
 					</CardContent>
 				</Card>
 			)}
-			{canManage && section === "inventory" && (
+			{preview && section !== "catalog" && (
+				<PreviewProductWorkflow
+					section={section}
+					products={displayedProducts}
+					categories={categories}
+					currency={currency}
+				/>
+			)}
+			{!preview && canManage && section === "inventory" && (
 				<InventoryManagement
 					categories={categories}
 					organizationId={organizationId}
@@ -755,7 +774,7 @@ export function ProductsView({
 					}}
 				/>
 			)}
-			{canViewPurchasing && section === "purchasing" && (
+			{!preview && canViewPurchasing && section === "purchasing" && (
 				<PurchaseOrders
 					organizationId={organizationId}
 					canManage={canManage}
@@ -766,12 +785,97 @@ export function ProductsView({
 					}}
 				/>
 			)}
-			{canViewPurchasing && section === "movements" && (
+			{!preview && canViewPurchasing && section === "movements" && (
 				<StockMovements
 					organizationId={organizationId}
 					refreshKey={movementRefresh}
 				/>
 			)}
 		</div>
+	);
+}
+
+function PreviewProductWorkflow({
+	section, products, categories, currency,
+}: {
+	section: "inventory" | "purchasing" | "movements";
+	products: Product[];
+	categories: Category[];
+	currency: string;
+}) {
+	const activeProducts = products.filter((product) => product.is_active);
+	const lowStock = activeProducts.filter((product) => product.stock_quantity <= product.reorder_level);
+	if (section === "inventory") {
+		return (
+			<div className="grid gap-6 xl:grid-cols-2">
+				<Card>
+					<CardHeader><CardTitle>Categories</CardTitle><CardDescription>How products are organized in this sample workspace.</CardDescription></CardHeader>
+					<CardContent className="space-y-3">
+						{categories.map((category) => (
+							<div key={category.id} className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+								<div><p className="font-medium">{category.name}</p><p className="text-xs text-muted-foreground">{category.description}</p></div>
+								<Badge variant="secondary">{products.filter((product) => product.category === category.id).length} products</Badge>
+							</div>
+						))}
+					</CardContent>
+				</Card>
+				<Card>
+					<CardHeader><CardTitle>Stock levels</CardTitle><CardDescription>Sample inventory and reorder points.</CardDescription></CardHeader>
+					<CardContent className="space-y-3">
+						{activeProducts.map((product) => (
+							<div key={product.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 text-sm last:border-0">
+								<span className="font-medium">{product.name}</span>
+								<span className={product.stock_quantity <= product.reorder_level ? "text-destructive" : "text-muted-foreground"}>{product.stock_quantity} available · reorder at {product.reorder_level}</span>
+							</div>
+						))}
+					</CardContent>
+				</Card>
+			</div>
+		);
+	}
+	if (section === "purchasing") {
+		return (
+			<div className="space-y-6">
+				<Card>
+					<CardHeader><CardTitle>Low stock and purchasing</CardTitle><CardDescription>These sample products are at or below their reorder levels.</CardDescription></CardHeader>
+					<CardContent className="space-y-3">
+						{lowStock.length ? lowStock.map((product) => (
+							<div key={product.id} className="flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-sm">
+								<div><p className="font-medium">{product.name}</p><p className="text-xs text-muted-foreground">{product.sku} · {money(product.cost_price, currency)} unit cost</p></div>
+								<Badge variant="destructive">{product.stock_quantity} left</Badge>
+							</div>
+						)) : <p className="text-sm text-muted-foreground">No products need restocking.</p>}
+					</CardContent>
+				</Card>
+				<Card>
+					<CardHeader><CardTitle>Sample purchase orders</CardTitle><CardDescription>Example supplier orders for this workspace.</CardDescription></CardHeader>
+					<CardContent className="space-y-3 text-sm">
+						<div className="flex justify-between rounded-lg border border-border px-4 py-3"><span>Dhaka Office Supply · Desk Organizer</span><Badge variant="secondary">Ordered</Badge></div>
+						<div className="flex justify-between rounded-lg border border-border px-4 py-3"><span>Tech Source BD · USB-C Hub</span><Badge variant="outline">Partially received</Badge></div>
+					</CardContent>
+				</Card>
+			</div>
+		);
+	}
+	const movements = [
+		{ product: "Premium Notebook", reason: "Opening stock", change: 42, stock: 42 },
+		{ product: "Desk Organizer", reason: "Sale", change: -3, stock: 7 },
+		{ product: "Wireless Keyboard", reason: "Supplier receipt", change: 12, stock: 18 },
+		{ product: "Ceramic Mug", reason: "Sale", change: -2, stock: 5 },
+		{ product: "Gel Pen Set", reason: "Stock adjustment", change: 8, stock: 64 },
+	].filter((movement) => products.some((product) => product.name === movement.product));
+	return (
+		<Card>
+			<CardHeader><CardTitle>Stock movements</CardTitle><CardDescription>Example receipts, sales, and adjustments.</CardDescription></CardHeader>
+			<CardContent>
+				<div className="overflow-x-auto"><Table>
+					<TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Reason</TableHead><TableHead className="text-right">Change</TableHead><TableHead className="text-right">Stock after</TableHead></TableRow></TableHeader>
+					<TableBody>{movements.map((movement) => (
+						<TableRow key={movement.product}><TableCell className="font-medium">{movement.product}</TableCell><TableCell>{movement.reason}</TableCell><TableCell className={`text-right ${movement.change < 0 ? "text-destructive" : "text-emerald-600"}`}>{movement.change > 0 ? "+" : ""}{movement.change}</TableCell><TableCell className="text-right">{movement.stock}</TableCell></TableRow>
+					))}</TableBody>
+				</Table></div>
+				{movements.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No matching stock movements.</p>}
+			</CardContent>
+		</Card>
 	);
 }
