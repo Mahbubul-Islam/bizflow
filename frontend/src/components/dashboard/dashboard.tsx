@@ -155,9 +155,9 @@ const previewSummary: DashboardSummary = {
 	currency: "BDT",
 	total_sales: "1284500.00",
 	total_orders: 248,
-	total_customers: 86,
-	total_products: 142,
-	low_stock_products: 8,
+	total_customers: 8,
+	total_products: 11,
+	low_stock_products: 5,
 	average_order_value: "5179.44",
 };
 const previewTrend: SalesTrend[] = [
@@ -255,60 +255,34 @@ const previewOrders: OrderRow[] = [
 		confirmed_at: null,
 	},
 ];
-const previewProducts: ProductRow[] = [
-	{
-		id: "1",
-		name: "Premium Notebook",
-		sku: "PN-001",
-		selling_price: "850.00",
-		stock_quantity: 42,
-		reorder_level: 10,
-		category: null,
-		description: "",
-		cost_price: "500.00",
-		is_active: true,
-		created_at: "2026-10-01",
-	},
-	{
-		id: "2",
-		name: "Desk Organizer",
-		sku: "DO-204",
-		selling_price: "1450.00",
-		stock_quantity: 7,
-		reorder_level: 12,
-		category: null,
-		description: "",
-		cost_price: "900.00",
-		is_active: true,
-		created_at: "2026-10-01",
-	},
-	{
-		id: "3",
-		name: "Wireless Keyboard",
-		sku: "WK-083",
-		selling_price: "3200.00",
-		stock_quantity: 18,
-		reorder_level: 8,
-		category: null,
-		description: "",
-		cost_price: "2200.00",
-		is_active: true,
-		created_at: "2026-10-01",
-	},
-	{
-		id: "4",
-		name: "Ceramic Mug",
-		sku: "CM-109",
-		selling_price: "680.00",
-		stock_quantity: 5,
-		reorder_level: 10,
-		category: null,
-		description: "",
-		cost_price: "400.00",
-		is_active: true,
-		created_at: "2026-10-01",
-	},
+const previewCategories: Category[] = [
+	{ id: "stationery", name: "Stationery", description: "Office essentials", is_active: true },
+	{ id: "electronics", name: "Electronics", description: "Desk technology", is_active: true },
+	{ id: "desk", name: "Desk accessories", description: "Workspace accessories", is_active: true },
+	{ id: "drinkware", name: "Drinkware", description: "Cups and bottles", is_active: true },
 ];
+const previewProductRows = [
+	["Premium Notebook", "PN-001", "stationery", 850, 500, 42, 10, true],
+	["Desk Organizer", "DO-204", "desk", 1450, 900, 7, 12, true],
+	["Wireless Keyboard", "WK-083", "electronics", 3200, 2200, 18, 8, true],
+	["Ceramic Mug", "CM-109", "drinkware", 680, 400, 5, 10, true],
+	["Gel Pen Set", "GP-315", "stationery", 450, 250, 64, 15, true],
+	["USB-C Hub", "UH-420", "electronics", 2850, 1900, 0, 6, true],
+	["Desk Lamp", "DL-118", "desk", 2400, 1600, 23, 8, true],
+	["Insulated Bottle", "IB-522", "drinkware", 1250, 780, 9, 12, true],
+	["Sticky Notes Pack", "SN-406", "stationery", 320, 170, 38, 10, true],
+	["Wireless Mouse", "WM-087", "electronics", 1850, 1200, 0, 5, true],
+	["Monitor Stand", "MS-235", "desk", 2750, 1750, 16, 7, true],
+	["Classic Planner", "CP-202", null, 1100, 650, 14, 6, false],
+] as const;
+const previewProducts: ProductRow[] = previewProductRows.map(([
+	name, sku, category, sellingPrice, costPrice, stockQuantity, reorderLevel, isActive,
+], index) => ({
+	id: String(index + 1), name, sku, category,
+	selling_price: sellingPrice.toFixed(2), cost_price: costPrice.toFixed(2),
+	stock_quantity: stockQuantity, reorder_level: reorderLevel, is_active: isActive,
+	description: "", created_at: "2026-10-01",
+}));
 const previewCustomers: CustomerRow[] = [
 	{
 		id: "1",
@@ -340,7 +314,28 @@ const previewCustomers: CustomerRow[] = [
 		notes: "",
 		is_active: true,
 	},
+	...[
+		["4", "Farhan Ahmed", "farhan@example.com", "+880 1714 567890"],
+		["5", "Maliha Chowdhury", "maliha@example.com", "+880 1815 678901"],
+		["6", "Rafiul Islam", "rafiul@example.com", "+880 1916 789012"],
+		["7", "Sadia Karim", "sadia@example.com", "+880 1717 890123"],
+		["8", "Nabil Hossain", "nabil@example.com", "+880 1818 901234"],
+	].map(([id, name, email, phone]) => ({
+		id, name, email, phone, created_at: "2026-10-10",
+		address: "", notes: "", is_active: true,
+	})),
 ];
+const previewMembers: Member[] = [
+	["1", "Ayesha", "Rahman", "OWNER"],
+	["2", "Tanvir", "Hasan", "MANAGER"],
+	["3", "Nusrat", "Jahan", "STAFF"],
+	["4", "Farhan", "Ahmed", "STAFF"],
+].map(([id, first_name, last_name, role]) => ({
+	id, user: id, first_name, last_name,
+	email: `${first_name.toLowerCase()}.${last_name.toLowerCase()}@example.com`,
+	avatar_url: null, role: role as Member["role"],
+	joined_at: "2026-10-01", permissions_override: null, effective_permissions: [],
+}));
 
 const nav: { label: Section; icon: typeof LayoutDashboard }[] = [
 	{ label: "Overview", icon: LayoutDashboard },
@@ -594,7 +589,9 @@ export function Dashboard() {
 	const currentTrend = preview ? previewTrend : trend;
 	const currentOrders = preview ? previewOrders : orders;
 	const currentProducts = preview ? previewProducts : products;
+	const currentCategories = preview ? previewCategories : categories;
 	const currentCustomers = preview ? previewCustomers : customers;
+	const currentMembers = preview ? previewMembers : members;
 	const currentTopProducts = preview ? previewTopProducts : topProducts;
 	const currency = currentSummary?.currency ?? "BDT";
 	const organization = user?.organizations.find(
@@ -603,7 +600,7 @@ export function Dashboard() {
 	const permissions = new Set(organization?.permissions ?? []);
 	const canView = (next: Section) =>
 		!user
-			? next !== "Organization" && next !== "Members" && next !== "My Work"
+		? next !== "Organization" && next !== "My Work"
 			: next === "My Work" ? !!organizationId : hasWorkspacePermission(permissions, sectionPermission[next]);
 	const visibleNav = nav.filter(({ label }) =>
 		canView(label) && !(label === "My Work" && organization?.role === "OWNER"),
@@ -616,6 +613,10 @@ export function Dashboard() {
 	);
 	const filteredCustomers = currentCustomers.filter((item) =>
 		`${item.name} ${item.email}`.toLowerCase().includes(search.toLowerCase()),
+	);
+	const filteredMembers = currentMembers.filter((item) =>
+		`${item.first_name} ${item.last_name} ${item.email}`
+			.toLowerCase().includes(search.toLowerCase()),
 	);
 	const filteredOrders = currentOrders.filter((item) =>
 		`${item.order_number} ${item.status}`
@@ -1138,7 +1139,7 @@ export function Dashboard() {
 					) : activeSection === "Products" ? (
 						<ProductsView
 							products={filteredProducts}
-							categories={categories}
+							categories={currentCategories}
 							currency={currency}
 							organizationId={organizationId}
 							canManage={!preview && permissions.has("inventory.manage")}
@@ -1188,7 +1189,7 @@ export function Dashboard() {
 							}}
 						/>
 					) : activeSection === "Members" ? (
-						<MembersView members={members} />
+						<MembersView members={filteredMembers} />
 					) : (
 						<OrdersView
 							orders={filteredOrders}

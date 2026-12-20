@@ -196,11 +196,19 @@ export function ProductsView({
 	]);
 	const displayedProducts = organizationId
 		? catalog
-		: products.filter((product) =>
-				`${product.name} ${product.sku}`
-					.toLowerCase()
-					.includes(search.toLowerCase()),
-			);
+		: products.filter((product) => {
+			const matchesSearch = `${product.name} ${product.sku}`
+				.toLowerCase().includes(search.toLowerCase());
+			const matchesCategory = !categoryFilter ||
+				(categoryFilter === "none" ? !product.category : product.category === categoryFilter);
+			const matchesStatus = statusFilter === "all" ||
+				product.is_active === (statusFilter === "active");
+			const matchesStock = stockFilter === "all" ||
+				(stockFilter === "out" && product.stock_quantity === 0) ||
+				(stockFilter === "low" && product.stock_quantity > 0 && product.stock_quantity <= product.reorder_level) ||
+				(stockFilter === "in" && product.stock_quantity > product.reorder_level);
+			return matchesSearch && matchesCategory && matchesStatus && matchesStock;
+		});
 	function refreshCatalog() {
 		catalogCache.clear();
 		resetCatalog();
@@ -636,6 +644,8 @@ export function ProductsView({
 										<TableRow>
 											<TableHead>Product</TableHead>
 											<TableHead>SKU</TableHead>
+											<TableHead>Category</TableHead>
+											<TableHead>Status</TableHead>
 											<TableHead>Price</TableHead>
 											<TableHead className="text-right">Stock</TableHead>
 											{canManage && (
@@ -652,17 +662,25 @@ export function ProductsView({
 												<TableCell className="text-muted-foreground">
 													{product.sku}
 												</TableCell>
+												<TableCell className="text-muted-foreground">
+													{categories.find((category) => category.id === product.category)?.name ?? "Uncategorized"}
+												</TableCell>
+												<TableCell>
+													<Badge variant={product.is_active ? "secondary" : "outline"}>
+														{product.is_active ? "Active" : "Inactive"}
+													</Badge>
+												</TableCell>
 												<TableCell>
 													{money(product.selling_price, currency)}
 												</TableCell>
 												<TableCell className="text-right">
 													<Badge
 														variant={
-															product.stock_quantity <= product.reorder_level
+																	product.stock_quantity <= product.reorder_level
 																? "destructive"
 																: "secondary"
 														}>
-														{product.stock_quantity} in stock
+																{product.stock_quantity === 0 ? "Out of stock" : `${product.stock_quantity} in stock`}
 													</Badge>
 												</TableCell>
 												{canManage && (
