@@ -39,6 +39,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { AccountAvatar } from "@/components/account/account-avatar";
 import { BrandLogo } from "@/components/brand/brand-logo";
@@ -419,7 +420,9 @@ export function Dashboard() {
 
 	useEffect(() => {
 		const syncSection = () => {
-			setSection(sectionFromUrl());
+			const next = sectionFromUrl();
+			setLoading(true);
+			setSection(next);
 			setSearch("");
 		};
 		syncSection();
@@ -461,9 +464,16 @@ export function Dashboard() {
 		);
 		const can = (permission: string) =>
 			hasWorkspacePermission(allowed, permission);
+		const needsSummary = ["Overview", "Products", "CRM", "Orders"].includes(section);
+		const needsTrend = ["Overview", "Reports"].includes(section);
+		const needsOrders = ["Overview", "Customers", "CRM", "Orders"].includes(section);
+		const needsProducts = ["Overview", "Orders"].includes(section);
+		const needsCustomers = ["Customers", "CRM", "Orders"].includes(section);
+		const needsMembers = ["CRM", "Members"].includes(section);
 		const cacheKey = JSON.stringify([
 			user.id,
 			organizationId,
+			section,
 			[...allowed].sort(),
 		]);
 		let active = true;
@@ -488,36 +498,36 @@ export function Dashboard() {
 			}
 			dashboardCache.delete(cacheKey);
 			const results = await Promise.allSettled([
-				can("analytics.view")
+				needsSummary && can("analytics.view")
 					? analyticsApi.summary(organizationId)
 					: Promise.resolve(undefined),
-				can("analytics.view")
+				needsTrend && can("analytics.view")
 					? analyticsApi.salesTrend(organizationId)
 					: Promise.resolve([]),
-				can("sales.view")
+				needsOrders && can("sales.view")
 					? ordersApi.list(organizationId)
 					: Promise.resolve([]),
-				can("inventory.view")
+				needsProducts && can("inventory.view")
 					? productsApi
 							.page(organizationId, 1, "", { lowStock: true })
 							.then((page) => page.results)
 					: Promise.resolve([]),
-				can("customers.view")
+				needsCustomers && can("customers.view")
 					? customersApi.list(organizationId)
 					: Promise.resolve([]),
-				can("analytics.view")
+				section === "Reports" && can("analytics.view")
 					? analyticsApi.topProducts(organizationId, 10)
 					: Promise.resolve([]),
-				can("inventory.view")
+				section === "Products" && can("inventory.view")
 					? categoriesApi.list(organizationId)
 					: Promise.resolve([]),
-				can("organizations.view")
+				section === "Organization" && can("organizations.view")
 					? organizationsApi.get(organizationId)
 					: Promise.resolve(undefined),
-				can("members.view")
+				needsMembers && can("members.view")
 					? organizationsApi.members(organizationId)
 					: Promise.resolve([]),
-				can("crm.view")
+				["Overview", "Reports"].includes(section) && can("crm.view")
 					? crmApi.summary(organizationId)
 					: Promise.resolve(undefined),
 			] as const);
@@ -577,7 +587,7 @@ export function Dashboard() {
 		return () => {
 			active = false;
 		};
-	}, [organizationId, retryKey, dataRefreshKey, user]);
+	}, [organizationId, retryKey, dataRefreshKey, user, section]);
 
 	const preview = !user;
 	const currentSummary = preview ? previewSummary : summary;
@@ -650,6 +660,7 @@ export function Dashboard() {
 	}
 	function selectSection(next: Section) {
 		if (!canView(next)) return;
+		if (next !== section && user && organizationId) setLoading(true);
 		setSection(next);
 		setSearch("");
 		const url = new URL(window.location.href);
@@ -658,28 +669,20 @@ export function Dashboard() {
 		window.history.pushState(null, "", url);
 	}
 
-	if (checking || loading) {
+	if (checking) {
 		return (
 			<main
 				className="flex min-h-screen items-center justify-center bg-[#f7f9f8] p-6 dark:bg-background"
 				role="status"
 				aria-label="Loading workspace">
-				<div className="flex flex-col items-center gap-4">
-					<div
-						className="flex h-32 w-40 items-center justify-center"
-						aria-hidden="true">
-						<div className="bizflow-loader-boxes">
-							{Array.from({ length: 4 }, (_, index) => (
-								<div className="box" key={index}>
-									<div />
-									<div />
-									<div />
-									<div />
-								</div>
-							))}
-						</div>
+				<div className="flex h-32 w-40 items-center justify-center" aria-hidden="true">
+					<div className="bizflow-loader-boxes">
+						{Array.from({ length: 4 }, (_, index) => (
+							<div className="box" key={index}>
+								<div /><div /><div /><div />
+							</div>
+						))}
 					</div>
-					{/* <p className="text-sm text-muted-foreground">Loading workspace...</p> */}
 				</div>
 			</main>
 		);
@@ -1115,7 +1118,9 @@ export function Dashboard() {
 							)}
 					</div>
 
-					{user && !organizationId ? null : !activeSection ? (
+					{loading && user && organizationId && activeSection ? (
+						<SectionSkeleton section={activeSection} />
+					) : user && !organizationId ? null : !activeSection ? (
 						<p className="text-sm text-muted-foreground">
 							Ask your organization owner for access to a workspace section.
 						</p>
@@ -1155,7 +1160,7 @@ export function Dashboard() {
 							onSaved={() => {
 								clearDashboardCache();
 								setLoading(true);
-								setRetryKey((value) => value + 1);
+								setDataRefreshKey((value) => value + 1);
 							}}
 						/>
 					) : activeSection === "CRM" ? (
@@ -1200,12 +1205,49 @@ export function Dashboard() {
 							onSaved={() => {
 								clearDashboardCache();
 								setLoading(true);
-								setRetryKey((value) => value + 1);
+								setDataRefreshKey((value) => value + 1);
 							}}
 						/>
 					)}
 				</main>
 			</div>
+		</div>
+	);
+}
+
+function SectionSkeleton({ section }: { section: Section }) {
+	const analytics = section === "Overview" || section === "Reports";
+	return (
+		<div role="status" aria-label={`Loading ${section}`} aria-busy="true" className="space-y-6">
+			<span className="sr-only">Loading {section}...</span>
+			{analytics && (
+				<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+					{Array.from({ length: 4 }, (_, index) => (
+						<Card key={index} className="gap-4 p-6">
+							<Skeleton className="h-4 w-24" />
+							<Skeleton className="h-8 w-32" />
+							<Skeleton className="h-3 w-20" />
+						</Card>
+					))}
+				</div>
+			)}
+			<Card className="p-6" aria-hidden="true">
+				<Skeleton className="h-6 w-44" />
+				<Skeleton className="h-4 w-64 max-w-full" />
+				{analytics ? (
+					<Skeleton className="mt-3 h-56 w-full" />
+				) : (
+					<div className="mt-3 space-y-4">
+						{Array.from({ length: 5 }, (_, index) => (
+							<div key={index} className="flex items-center justify-between gap-4 border-t border-border pt-4">
+								<Skeleton className="h-5 w-1/3" />
+								<Skeleton className="h-5 w-1/4" />
+								<Skeleton className="h-5 w-20" />
+							</div>
+						))}
+					</div>
+				)}
+			</Card>
 		</div>
 	);
 }
