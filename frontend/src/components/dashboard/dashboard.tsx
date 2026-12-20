@@ -107,7 +107,8 @@ type Section =
 	| "Orders"
 	| "Reports"
 	| "Organization"
-	| "Members";
+	| "Members"
+	| "Administration";
 const dashboardSections: Section[] = [
 	"Overview",
 	"Products",
@@ -118,6 +119,7 @@ const dashboardSections: Section[] = [
 	"Reports",
 	"Organization",
 	"Members",
+	"Administration",
 ];
 
 function sectionFromUrl(): Section {
@@ -352,6 +354,23 @@ const previewPermissions: Record<Role, string[]> = {
 	STAFF: ["organizations.view", "members.view", "inventory.view", "customers.view", "customers.manage", "crm.view", "crm.manage", "sales.confirm", "sales.view", "sales.invoice", "analytics.view"],
 };
 const previewStorageKey = "bizflow-preview-v1";
+function loadPreviewState() {
+	const defaults = { role: "OWNER" as Role, products: previewProducts, customers: previewCustomers, orders: previewOrders };
+	if (typeof window === "undefined") return defaults;
+	try {
+		const saved = window.sessionStorage.getItem(previewStorageKey);
+		if (!saved) return defaults;
+		const data = JSON.parse(saved) as Partial<typeof defaults>;
+		return {
+			role: data.role && previewPermissions[data.role] ? data.role : defaults.role,
+			products: Array.isArray(data.products) ? data.products : defaults.products,
+			customers: Array.isArray(data.customers) ? data.customers : defaults.customers,
+			orders: Array.isArray(data.orders) ? data.orders : defaults.orders,
+		};
+	} catch {
+		return defaults;
+	}
+}
 
 const nav: { label: Section; icon: typeof LayoutDashboard }[] = [
 	{ label: "Overview", icon: LayoutDashboard },
@@ -373,6 +392,7 @@ const sectionPermission: Record<Section, string> = {
 	Reports: "analytics.view",
 	Organization: "organizations.view",
 	Members: "members.view",
+	Administration: "organizations.update",
 };
 
 function money(value: string, currency: string) {
@@ -420,11 +440,11 @@ export function Dashboard() {
 	const [organizationDetails, setOrganizationDetails] =
 		useState<Organization>();
 	const [members, setMembers] = useState<Member[]>([]);
-	const [previewRole, setPreviewRole] = useState<Role>("OWNER");
-	const [demoProducts, setDemoProducts] = useState<ProductRow[]>(previewProducts);
-	const [demoCustomers, setDemoCustomers] = useState<CustomerRow[]>(previewCustomers);
-	const [demoOrders, setDemoOrders] = useState<OrderRow[]>(previewOrders);
-	const [previewRestored, setPreviewRestored] = useState(false);
+	const [initialPreview] = useState(loadPreviewState);
+	const [previewRole, setPreviewRole] = useState<Role>(initialPreview.role);
+	const [demoProducts, setDemoProducts] = useState<ProductRow[]>(initialPreview.products);
+	const [demoCustomers, setDemoCustomers] = useState<CustomerRow[]>(initialPreview.customers);
+	const [demoOrders, setDemoOrders] = useState<OrderRow[]>(initialPreview.orders);
 	const [crmSummary, setCrmSummary] = useState<CrmSummary>();
 	const [dataErrors, setDataErrors] = useState<string[]>([]);
 	const [sessionError, setSessionError] = useState<string>();
@@ -447,23 +467,8 @@ export function Dashboard() {
 	}, []);
 
 	useEffect(() => {
-		try {
-			const saved = window.sessionStorage.getItem(previewStorageKey);
-			if (saved) {
-				const data = JSON.parse(saved) as { role?: Role; products?: ProductRow[]; customers?: CustomerRow[]; orders?: OrderRow[] };
-				if (data.role && previewPermissions[data.role]) setPreviewRole(data.role);
-				if (Array.isArray(data.products)) setDemoProducts(data.products);
-				if (Array.isArray(data.customers)) setDemoCustomers(data.customers);
-				if (Array.isArray(data.orders)) setDemoOrders(data.orders);
-			}
-		} catch {
-			window.sessionStorage.removeItem(previewStorageKey);
-		}
-		setPreviewRestored(true);
-	}, []);
-	useEffect(() => {
-		if (previewRestored && !user) window.sessionStorage.setItem(previewStorageKey, JSON.stringify({ role: previewRole, products: demoProducts, customers: demoCustomers, orders: demoOrders }));
-	}, [previewRestored, user, previewRole, demoProducts, demoCustomers, demoOrders]);
+		if (!user) window.sessionStorage.setItem(previewStorageKey, JSON.stringify({ role: previewRole, products: demoProducts, customers: demoCustomers, orders: demoOrders }));
+	}, [user, previewRole, demoProducts, demoCustomers, demoOrders]);
 
 	useEffect(() => {
 		void authApi
@@ -644,7 +649,9 @@ export function Dashboard() {
 	);
 	const permissions = new Set(preview ? previewPermissions[previewRole] : (organization?.permissions ?? []));
 	const canView = (next: Section) =>
-		next === "My Work" ? !!organizationId : hasWorkspacePermission(permissions, sectionPermission[next]);
+		next === "My Work" ? !!organizationId
+			: next === "Administration" ? preview && previewRole === "OWNER"
+			: hasWorkspacePermission(permissions, sectionPermission[next]);
 	const visibleNav = nav.filter(({ label }) =>
 		canView(label) && !(label === "My Work" && organization?.role === "OWNER"),
 	);
@@ -869,7 +876,9 @@ export function Dashboard() {
 							)}
 						</button>
 					)}
-					{organization?.role === "OWNER" && (
+					{preview && previewRole === "OWNER" ? (
+						<button type="button" onClick={() => selectSection("Administration")} className={`mt-2 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium ${activeSection === "Administration" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><ShieldCheck className="size-[18px]" />Administrator</button>
+					) : organization?.role === "OWNER" && (
 						<Link
 							href={`/admin?organization=${organizationId}`}
 							className="mt-2 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
@@ -982,7 +991,9 @@ export function Dashboard() {
 							</button>
 						</>
 					)}
-					{organization?.role === "OWNER" && (
+					{preview && previewRole === "OWNER" ? (
+						<button type="button" onClick={() => { selectSection("Administration"); setDrawerOpen(false); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium ${activeSection === "Administration" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><ShieldCheck className="size-[18px]" />Administrator</button>
+					) : organization?.role === "OWNER" && (
 						<Link
 							href={`/admin?organization=${organizationId}`}
 							onClick={() => setDrawerOpen(false)}
@@ -1121,11 +1132,15 @@ export function Dashboard() {
 							<div className="flex items-center gap-2">
 								<Sparkles className="size-4 text-primary" />
 								<span>
-									<strong>Preview mode.</strong> Changes stay in this tab and reset when it closes.
+									<strong>Preview mode.</strong> Explore BizFlow with sample data.
 								</span>
 							</div>
 							<div className="flex flex-wrap items-center gap-3">
-								<AppSelect ariaLabel="Preview as role" value={previewRole} onValueChange={(value) => setPreviewRole(value as Role)} options={[{ value: "OWNER", label: "Owner" }, { value: "MANAGER", label: "Manager" }, { value: "STAFF", label: "Staff" }]} placeholder="Select role" className="w-36" />
+								<label className="flex items-center gap-2 text-sm font-medium">Preview as
+									<select aria-label="Preview as role" value={previewRole} onChange={(event) => setPreviewRole(event.target.value as Role)} className="h-9 rounded-lg border border-input bg-background px-3 text-foreground">
+										<option value="OWNER">Admin</option><option value="MANAGER">Manager</option><option value="STAFF">Staff</option>
+									</select>
+								</label>
 							<Link
 								href="/login"
 								className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
@@ -1266,6 +1281,8 @@ export function Dashboard() {
 						/>
 						{crmSummary && <Card className="mt-6"><CardHeader><CardTitle>CRM performance</CardTitle></CardHeader><CardContent className="grid gap-4 sm:grid-cols-3"><p>Open pipeline: {money(crmSummary.pipeline_value, currency)}</p><p>Lead conversion: {crmSummary.conversion_rate}%</p><p>Overdue follow-ups: {crmSummary.overdue_follow_ups}</p></CardContent></Card>}
 						</div>
+					) : activeSection === "Administration" ? (
+						<Card><CardHeader><CardTitle>Administrator</CardTitle><CardDescription>Admin access in the sample workspace.</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-3"><div className="rounded-lg border border-border p-4"><p className="font-medium">Products</p><p className="mt-1 text-sm text-muted-foreground">Add, edit, and remove sample products.</p><Button size="sm" className="mt-4" onClick={() => selectSection("Products")}>Manage products</Button></div><div className="rounded-lg border border-border p-4"><p className="font-medium">Customers</p><p className="mt-1 text-sm text-muted-foreground">Manage sample customer records.</p><Button size="sm" className="mt-4" onClick={() => selectSection("Customers")}>Manage customers</Button></div><div className="rounded-lg border border-border p-4"><p className="font-medium">Members</p><p className="mt-1 text-sm text-muted-foreground">View workspace members and roles.</p><Button size="sm" className="mt-4" onClick={() => selectSection("Members")}>View members</Button></div></CardContent></Card>
 					) : activeSection === "Organization" ? (
 						<OrganizationView
 							organization={preview ? previewOrganization : organizationDetails}
